@@ -1,0 +1,1451 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>zambak · three.js</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,500&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #f3e3ec;
+    --muted: #c9a8bb;
+    --petal-hi: #e6b4cd;
+  }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #2a1824; }
+  body { color: var(--ink); font-family: 'Cormorant Garamond', Georgia, serif; -webkit-font-smoothing: antialiased; }
+  canvas#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  .grain {
+    position: fixed; inset: 0; pointer-events: none; opacity: .1; mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  }
+
+  .counter { text-shadow: 0 1px 14px rgba(42, 24, 36, .55); position: fixed; left: clamp(18px, 4vw, 56px); top: clamp(18px, 5vh, 52px); pointer-events: none; }
+  .counter .n { font-size: clamp(44px, 6.4vw, 84px); line-height: .9; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+  .counter .l { margin-top: 10px; font-size: clamp(15px, 1.3vw, 18px); font-style: italic; color: #f0dbe6; line-height: 1.35; }
+
+  .code {
+    position: fixed; left: clamp(14px, 4vw, 56px); bottom: clamp(14px, 4vh, 44px);
+    width: min(470px, calc(100vw - 28px));
+    background: rgba(36, 18, 30, .55); border: 1px solid rgba(230, 180, 205, .14); border-radius: 10px;
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    padding: 10px 14px 12px; font: 12px/1.62 'JetBrains Mono', ui-monospace, Menlo, monospace; pointer-events: none;
+  }
+  .code .tab { color: var(--petal-hi); font-size: 11px; opacity: .8; margin-bottom: 6px; }
+  .code .row { white-space: pre; overflow: hidden; text-overflow: ellipsis; color: #d8bfcd; }
+  .code .ln { display: inline-block; width: 2.4em; margin-right: 1em; text-align: right; color: #7d5f72; }
+  .code .k { color: #e8d3df; }
+  .code .s { color: #f08fbd; }
+  .code .c { color: #a98aa0; font-style: italic; }
+  .cursor { display: inline-block; width: 7px; height: 1.15em; margin-left: 1px; vertical-align: -3px; background: var(--petal-hi); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .hint { position: fixed; right: clamp(14px, 3vw, 40px); bottom: clamp(14px, 4vh, 44px); font: 11px 'JetBrains Mono', monospace; color: #b893a8; opacity: 0; transition: opacity 1.6s; pointer-events: none; text-align: right; line-height: 1.7; }
+
+  @media (max-width: 640px) {
+    .code { font-size: 10.5px; padding: 8px 10px 10px; }
+    .hint { display: none; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/build/three.module.js",
+  "three/addons/": "./vendor/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div class="grain"></div>
+
+<div class="counter">
+  <div class="n" id="count">0</div>
+  <div class="l">kez “seni seviyorum”<br>120 dilde</div>
+</div>
+
+<div class="code">
+  <div class="tab">index.html</div>
+  <div id="code"></div>
+</div>
+<div class="hint" id="hint">sürükle · yakınlaş<br>çift tıkla: baştan</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// 120 dil. Dil adları Türkçe.
+const LANGS = [
+  ['Türkçe','Seni seviyorum'],['İngilizce','I love you'],['Fransızca',"Je t'aime"],['İspanyolca','Te quiero'],
+  ['İtalyanca','Ti amo'],['Portekizce','Eu te amo'],['Almanca','Ich liebe dich'],['Felemenkçe','Ik hou van jou'],
+  ['Yunanca',"Σ' αγαπώ"],['Rusça','Я тебя люблю'],['Ukraynaca','Я тебе кохаю'],['Lehçe','Kocham cię'],
+  ['Çekçe','Miluji tě'],['Slovakça','Ľúbim ťa'],['Macarca','Szeretlek'],['Rumence','Te iubesc'],
+  ['Bulgarca','Обичам те'],['Sırpça','Волим те'],['Hırvatça','Volim te'],['Boşnakça','Volim te'],
+  ['Slovence','Ljubim te'],['Makedonca','Те сакам'],['Arnavutça','Të dua'],['İsveççe','Jag älskar dig'],
+  ['Norveççe','Jeg elsker deg'],['Danca','Jeg elsker dig'],['Fince','Minä rakastan sinua'],['Estonca','Ma armastan sind'],
+  ['Letonca','Es tevi mīlu'],['Litvanca','Aš tave myliu'],['İzlandaca','Ég elska þig'],['Faroece','Eg elski teg'],
+  ['İrlandaca','Tá grá agam duit'],['İskoç Galcesi','Tha gaol agam ort'],['Galce',"Rwy'n dy garu di"],['Bretonca','Da garout a ran'],
+  ['Katalanca',"T'estimo"],['Galiçyaca','Quérote'],['Baskça','Maite zaitut'],['Maltaca','Inħobbok'],
+  ['Lüksemburgca','Ech hunn dech gär'],['Belarusça','Я цябе кахаю'],['Gürcüce','მიყვარხარ'],['Ermenice','Սիրում եմ քեզ'],
+  ['Azerice','Səni sevirəm'],['Kazakça','Мен сені сүйемін'],['Özbekçe','Men seni sevaman'],['Kırgızca','Мен сени сүйөм'],
+  ['Türkmence','Men seni söýýärin'],['Tatarca','Мин сине яратам'],['Moğolca','Би чамд хайртай'],['Arapça','أحبك'],
+  ['İbranice','אני אוהב אותך'],['Farsça','دوستت دارم'],['Kürtçe','Ez te hez dikim'],['Urduca','میں تم سے محبت کرتا ہوں'],
+  ['Peştuca','زه تا سره مینه لرم'],['Hintçe','मैं तुमसे प्यार करता हूँ'],['Bengalce','আমি তোমাকে ভালোবাসি'],['Pencapça','ਮੈਂ ਤੈਨੂੰ ਪਿਆਰ ਕਰਦਾ ਹਾਂ'],
+  ['Guceratça','હું તને પ્રેમ કરું છું'],['Marathi','मी तुझ्यावर प्रेम करतो'],['Tamilce','நான் உன்னை காதலிக்கிறேன்'],['Telugu','నేను నిన్ను ప్రేమిస్తున్నాను'],
+  ['Kannada','ನಾನು ನಿನ್ನನ್ನು ಪ್ರೀತಿಸುತ್ತೇನೆ'],['Malayalam','ഞാൻ നിന്നെ സ്നേഹിക്കുന്നു'],['Nepalce','म तिमीलाई माया गर्छु'],['Seylanca','මම ඔයාට ආදරෙයි'],
+  ['Çince','我爱你'],['Kantonca','我愛你'],['Japonca','愛してる'],['Korece','사랑해'],
+  ['Vietnamca','Anh yêu em'],['Tayca','ฉันรักคุณ'],['Laoca','ຂ້ອຍຮັກເຈົ້າ'],['Kmerce','ខ្ញុំស្រលាញ់អ្នក'],
+  ['Birmanca','ချစ်တယ်'],['Endonezce','Aku cinta kamu'],['Malayca','Saya cinta padamu'],['Tagalogca','Mahal kita'],
+  ['Cava dili','Aku tresna marang kowe'],['Sundaca','Abdi bogoh ka anjeun'],['Havaice','Aloha au iā ʻoe'],['Maorice','Kei te aroha au ki a koe'],
+  ['Samoaca','Ou te alofa ia te oe'],['Tongaca','ʻOfa atu'],['Fijice','Au domoni iko'],['Malgaşça','Tiako ianao'],
+  ['Svahili','Nakupenda'],['Zuluca','Ngiyakuthanda'],['Kosaca','Ndiyakuthanda'],['Şonaca','Ndinokuda'],
+  ['Yorubaca','Mo nífẹ̀ẹ́ rẹ'],['İgboca',"A hụrụ m gị n'anya"],['Hausaca','Ina son ki'],['Amharca','እወድሻለሁ'],
+  ['Somalice','Waan ku jeclahay'],['Afrikaans','Ek is lief vir jou'],['Lingala','Nalingi yo'],['Kinyarwanda','Ndagukunda'],
+  ['Sotho','Ke a o rata'],['Tsvana','Ke a go rata'],['Oromo','Sin jaalladha'],['Volofça','Dama la nob'],
+  ['Haiti Kreyolu','Mwen renmen ou'],['Keçuva','Munakuyki'],['Guarani','Rohayhu'],['Esperanto','Mi amas vin'],
+  ['Latince','Te amo'],['Sicilyaca','Ti amu'],['Korsikaca','Ti tengu caru'],['Napolice','Te voglio bene'],
+  ['Oksitanca',"T'aimi"],['Frizce','Ik hâld fan dy'],['Yidiş','איך האָב דיך ליב'],['Romanşça',"Jau t'am"],
+  ['Tibetçe','ང་ཁྱེད་རང་ལ་དགའ་པོ་ཡོད།'],['Uygurca','مەن سىزنى ياخشى كۆرىمەن'],['Kırım Tatarcası','Seni sevem'],['Sebuano','Gihigugma tika'],
+];
+
+// ---------- yardımcılar ----------
+const V3 = THREE.Vector3;
+let seed = 20261218;
+const rand = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const gauss = () => (rand() + rand() + rand() - 1.5) / 1.5;
+const hex = h => [parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255];
+const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const clamp01 = x => Math.min(1, Math.max(0, x));
+const smooth = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
+const toLin = c => c.map(x => x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4));
+const linV = h => new V3(...toLin(hex(h)));
+
+// ---------- yazı atlası ----------
+const AT = 4096, ROWH = 40, CW = 1024, PER = (AT / ROWH) | 0;
+try { await Promise.all([document.fonts.load('500 28px "Cormorant Garamond"'), document.fonts.load('italic 500 28px "Cormorant Garamond"')]); } catch (e) {}
+const atlas = document.createElement('canvas'); atlas.width = atlas.height = AT;
+const actx = atlas.getContext('2d');
+actx.fillStyle = '#000'; actx.fillRect(0, 0, AT, AT);
+actx.fillStyle = '#fff'; actx.textBaseline = 'middle';
+const slots = [];
+function addSlot(text, font, center = false) {
+  const i = slots.length, col = (i / PER) | 0, row = i % PER;
+  actx.font = font;
+  const w = center ? ROWH : Math.min(CW - 4, Math.ceil(actx.measureText(text).width) + 10);
+  const x = col * CW, y = row * ROWH;
+  if (center) { actx.textAlign = 'center'; actx.fillText(text, x + ROWH / 2, y + ROWH / 2 + 2); actx.textAlign = 'left'; }
+  else actx.fillText(text, x + 5, y + ROWH / 2 + 1);
+  slots.push({ u: x / AT, v: y / AT, uw: w / AT, vh: ROWH / AT, aspect: w / ROWH });
+  return i;
+}
+LANGS.forEach(([, p]) => addSlot(p, '500 28px "Cormorant Garamond", Georgia, "Noto Serif", serif'));
+const TR_ITALIC = addSlot('Seni seviyorum', 'italic 500 30px "Cormorant Garamond", Georgia, serif');
+const NAME = addSlot('İlayda', 'italic 500 30px "Cormorant Garamond", Georgia, serif');
+const DOT = addSlot('●', '34px Georgia, serif', true);
+const langSlot = () => (rand() * LANGS.length) | 0;
+
+// ---------- örnekler: her biri bir yazı şeridi, iki hâlde (tomurcuk / açık) ----------
+const LINES = LANGS.map(([n, p]) => `["${n}", "${p}"],`);
+LINES.push('// 120 dil, tek zambak, İlayda için.');
+const LINE_OFF = []; { let o = 0; for (const l of LINES) { LINE_OFF.push(o); o += l.length; } LINE_OFF.push(o); }
+const TOTAL_CH = LINE_OFF[LINE_OFF.length - 1];
+const TYPE_START = 0.85, TYPE_SPAN = 5.72;
+const lineTime = i => TYPE_START + TYPE_SPAN * LINE_OFF[i + 1] / LINE_OFF[LANGS.length];
+const typedAt = t => Math.min(TOTAL_CH, Math.max(0, (t - TYPE_START) * LINE_OFF[LANGS.length] / TYPE_SPAN));
+
+// Her yüzeyin yazıları ve alt dokusu aynı açılış saatini kullanır.
+let openAt = -1;
+const surfaces = [];
+const A = { slot: [], motion: [], lateral: [], t0: [], t1: [], n0: [], n1: [], u0: [], u1: [], sz: [], uv: [], col: [], mat: [] };
+const H = 0.0052;
+const _a = new V3(), _b = new V3(), _sv = new V3(), _n = new V3(), _tu = new V3(), _tv = new V3(), _q = new V3();
+const mkState = () => ({ P: new V3(), N: new V3(), T: new V3() });
+const S1 = mkState(), S0 = mkState();
+const copyState = (d, s) => { d.P.copy(s.P); d.N.copy(s.N); d.T.copy(s.T); };
+
+function frameAt(Sw, u, v, st) {
+  const e = 1e-3;
+  Sw(u, v, st.P);
+  Sw(u + e, v, _a); Sw(u - e, v, _b); st.T.subVectors(_a, _b);
+  Sw(u, v + e, _a); Sw(u, v - e, _b); _sv.subVectors(_a, _b);
+  st.N.crossVectors(_sv, st.T);
+  if (st.N.lengthSq() < 1e-16 || st.T.lengthSq() < 1e-16) { st.N.set(0, 1, 0); st.T.set(1, 0, 0); return false; }
+  st.N.normalize(); st.T.normalize();
+  return true;
+}
+function emit(st, aT, aN, aU, sideSign, h, lift, rot) {
+  _n.copy(st.N).multiplyScalar(sideSign);
+  _tu.copy(st.T).multiplyScalar(Math.sign(sideSign));
+  if (rot) { _tv.crossVectors(_n, _tu); _tu.multiplyScalar(Math.cos(rot)).addScaledVector(_tv, Math.sin(rot)); }
+  _q.copy(st.P).addScaledVector(_n, h * lift);
+  aT.push(_q.x, _q.y, _q.z); aN.push(_n.x, _n.y, _n.z); aU.push(_tu.x, _tu.y, _tu.z);
+}
+// mat: [saten parlaklığı, ışık geçirgenliği]
+function pushInst(s1, s0, sideSign, h, slot, alb, mat, lift = 0.45, rot = 0, sizeMul = 1, u = 0, v = 0) {
+  emit(s1, A.t1, A.n1, A.u1, sideSign, h, lift, rot);
+  emit(s0, A.t0, A.n0, A.u0, sideSign, h, lift, rot);
+  A.slot.push(slot); A.motion.push(openAt, u); A.lateral.push(v);
+  const s = slots[slot], hh = h * sizeMul;
+  A.sz.push(hh * s.aspect, hh); A.uv.push(s.u, s.v, s.uw, s.vh);
+  A.col.push(alb[0], alb[1], alb[2]); A.mat.push(mat[0], mat[1]);
+}
+
+const TEXT_GAIN = 1.25;   // yazı, alttaki yaprak yüzeyinden parlak
+const BACK_GAIN = 0.42;
+
+// Bir yüzeyi boyuna damarlar halinde yazıyla kaplar.
+function addSurface(o) {
+  const h = o.h || H, gap = h * 0.7, e = 1e-3;
+  const Sw1 = o.Sw1, Sw0 = o.Sw0 || o.Sw1, same = Sw0 === Sw1;
+  const nV = Math.max(2, Math.round(2 * o.Wmax / (h * 1.3)));
+  const sides = o.back ? [1, -1] : [1];
+  for (const side of sides) {
+    const dens = side === 1 ? 1 : (o.backDensity ?? 0.6);
+    for (let j = 0; j < nV; j++) {
+      const v = -1 + (j + 0.5) * 2 / nV;
+      const mid = o.midrib && Math.abs(v) < 1.01 / nV;
+      let u = (o.uMin ?? 0) + rand() * 0.02;
+      const uMax = o.uMax ?? 1;
+      while (u < uMax) {
+        const slot = mid ? TR_ITALIC : langSlot();
+        const len = h * slots[slot].aspect;
+        Sw1(u, v, _a); Sw1(u + e, v, _b);
+        const sp = Math.max(_a.distanceTo(_b) / e, 1e-4);
+        const uc = u + 0.5 * len / sp;
+        u += (len + gap) / sp;
+        if (uc > uMax) break;
+        const loc = o.hw ? (2 * o.hw(uc) / nV) / (h * 1.3) : 1;
+        if (!mid && rand() > Math.min(1, loc) * dens) continue;
+        if (!frameAt(Sw1, uc, v, S1)) continue;
+        if (same) copyState(S0, S1); else frameAt(Sw0, uc, v, S0);
+        const alb = toLin(o.alb(uc, v, side)).map(x => x * TEXT_GAIN);
+        pushInst(S1, S0, (o.sign || 1) * side, h, slot, alb, o.mat || [1, 0.5], 0.45, 0, 1, uc, v);
+      }
+    }
+  }
+}
+
+// Benekler: yaprağın iç yüzünde, boğaza yakın koyu noktalar.
+function addSpots(Sw1, Sw0, hw, count, seedA) {
+  for (let i = 0; i < count; i++) {
+    const u = 0.1 + Math.abs(gauss()) * 0.42;
+    const v = gauss() * 0.75 * (1 - 0.5 * u);
+    if (u > 0.75 || Math.abs(v) > 0.85) continue;
+    if (!frameAt(Sw1, u, v, S1)) continue;
+    frameAt(Sw0, u, v, S0);
+    const size = 2.6 + rand() * 3.4 * (1 - u);
+    const n = 1 + (rand() * 3 | 0);
+    for (let k = 0; k < n; k++) {
+      const c = toLin(mix3(hex('#1e0709'), hex('#3d1018'), rand()));
+      pushInst(S1, S0, 1, H, DOT, c, [0.0, 0.0], 0.9 + k * 0.05, rand() * 6.28, size * (1 - k * 0.2), u, v);
+    }
+  }
+}
+
+// ---------- geometriler ----------
+const Y = new V3(0, 1, 0);
+
+// Zambak tepali: tabandan yükselir, uca doğru geriye kıvrılır; kenarlar dalgalı, ortada oluk.
+function makePetal({ L, W, theta0, k, cup, r0, phi, wave = 0.03, ruffle = 0, bend = 0, ph = 0, shape = [0.42, 1.15] }) {
+  const N = 140, sr = [], sy = [], sa = [];
+  let r = r0, y = 0;
+  for (let i = 0; i <= N; i++) {
+    const u = i / N, a = theta0 - k * Math.pow(u, 1.6);
+    sr.push(r); sy.push(y); sa.push(a);
+    r += Math.cos(a) * L / N; y += Math.sin(a) * L / N;
+  }
+  const raw = u => Math.pow(u + 0.03, shape[0]) * Math.pow(Math.max(1 - u, 0) + 0.003, shape[1]);
+  let m = 0; for (let i = 0; i <= 200; i++) m = Math.max(m, raw(i / 200));
+  const hw = u => W * raw(clamp01(u)) / m;
+  const S = (u, v, o) => {
+    const uu = clamp01(u), f = uu * N, i = Math.min(f | 0, N - 1), t = f - i;
+    const r = sr[i] + (sr[i + 1] - sr[i]) * t, y = sy[i] + (sy[i + 1] - sy[i]) * t, a = sa[i] + (sa[i + 1] - sa[i]) * t;
+    const w = hw(uu) * v;
+    const av = Math.abs(v);
+    const off = cup * w * w / W
+      + wave * W * Math.sin(uu * 24 + v * 3.1 + ph) * v * v * uu
+      + ruffle * W * Math.sin(uu * 22 + ph * 3 + v * 1.5) * av * av * av * smooth(0.3, 0.92, uu)
+      - 0.16 * W * Math.exp(-v * v * 50) * (0.3 + uu) * (1 - uu * uu)
+      + 0.012 * W * Math.sin(v * 15 + ph);
+    const nr = -Math.sin(a), ny = Math.cos(a);
+    const rr = r + nr * off;
+    const lat = w + bend * uu * uu;
+    const cp = Math.cos(phi), sn = Math.sin(phi);
+    return o.set(cp * rr - sn * lat, y + ny * off, sn * rr + cp * lat);
+  };
+  return { S, hw, W };
+}
+
+function makeTube(curve, radius, taper) {
+  const N = 160, fr = curve.computeFrenetFrames(N, false), P = new V3();
+  const R = u => radius * (taper ? taper(u) : 1);
+  const S = (u, v, o) => {
+    const uu = clamp01(u), i = Math.round(uu * N);
+    curve.getPointAt(uu, P);
+    const r = R(uu), a = v * Math.PI, c = Math.cos(a) * r, s = Math.sin(a) * r;
+    const n = fr.normals[i], b = fr.binormals[i];
+    return o.set(P.x + n.x * c + b.x * s, P.y + n.y * c + b.y * s, P.z + n.z * c + b.z * s);
+  };
+  return { S, hw: u => Math.PI * R(u), W: Math.PI * radius };
+}
+
+function makeRev(Hh, R, prof) {
+  const S = (u, v, o) => { const r = R * prof(clamp01(u)), a = v * Math.PI; return o.set(r * Math.cos(a), clamp01(u) * Hh, r * Math.sin(a)); };
+  return { S, hw: u => Math.PI * R * prof(clamp01(u)), W: Math.PI * R };
+}
+const wrap = (S, M) => (u, v, o) => S(u, v, o).applyMatrix4(M);
+
+// ---------- renderer, sahne ----------
+const canvas = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.0;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(34, 1, 0.05, 40);
+const flower = new THREE.Group();
+scene.add(flower);
+
+// Ortak ışık: fotoğraftaki gibi sol üstteki pencereden; fareyle hafifçe kayar.
+const LIGHT_BASE = new V3(-0.62, 0.6, 0.5).normalize();
+const U = {
+  uBeat: { value: 0 }, uBurst: {value:0}, uTime: { value: 0 }, uRoom: { value: 0.35 },
+  uLight: { value: LIGHT_BASE.clone() },
+  uLightCol: { value: new V3(1.3, 1.24, 1.26) },
+  uAmb: { value: linV('#7c606c').multiplyScalar(0.75) },
+  uRim: { value: linV('#e6b4cd') },
+};
+const SHADE_GLSL = /* glsl */`
+  uniform vec3 uLight, uLightCol, uAmb, uRim;
+  uniform float uTime, uBeat, uBurst;
+  // İlk tepe noktasında yaklaşık yüzde on altı taşan, hızlı sönümlü yay.
+  float opening(float onset) {
+    if (onset < 0.0 || uTime >= 13.1) return onset < 0.0 ? 0.0 : 1.0;
+    float x = max(0.0,uTime-onset)*(onset < 10.98 ? 6.2 : 8.3);
+    return 1.0-exp(-0.58*x)*(cos(x)+0.58*sin(x))*(1.0-smoothstep(9.0,12.0,x));
+  }
+  float glow(vec2 motion, vec3 p) {
+    float light = 1.0;
+    if (motion.x > 0.0) {
+      float d = uTime-motion.x-0.09-motion.y*0.54;
+      light += 1.25*(1.0-smoothstep(0.0,0.29,abs(d)))+1.4*uBeat+uBurst*2.0;
+    }
+    if (uTime > 25.0) {
+      float phase = mod(uTime-25.0,8.0);
+      float path = motion.x < 0.0 ? 0.45+(p.y+2.5)*0.66 : 2.21+motion.y*0.88;
+      light += 0.58*(1.0-smoothstep(0.0,0.56,abs(phase-path)));
+    }
+    return light;
+  }
+  // Aynı nabız hem tomurcuk dokusunu hem üzerindeki sözcükleri taşır.
+  vec3 sway(vec3 p) {
+    if (uTime<7.1 || uTime>11.3) return vec3(0.0);
+    float k = smoothstep(-0.4, 0.9, p.y);
+    float s = sin(uTime*0.9+p.y*3.0+p.x*2.0)*0.006*k;
+    vec3 breath = vec3(s,s*0.3,s*0.6)*smoothstep(7.1,8.3,uTime)*(1.0-smoothstep(9.5,11.3,uTime));
+    return breath + uBeat*smoothstep(-0.1,0.23,p.y)*
+      (0.095*(p-vec3(0.0,0.15,0.0))+vec3(0.011*sin(85.0*uTime),0.006*cos(117.0*uTime),0.0));
+  }
+  vec3 shade(vec3 alb, vec3 N, vec3 T, vec3 V, vec2 m) {
+    float ndl = dot(N, uLight);
+    float diff = max(0.0, (ndl + 0.3) / 1.3);
+    vec3 H = normalize(uLight + V);
+    float th = dot(T, H);
+    float aniso = pow(sqrt(max(0.0, 1.0 - th * th)), 140.0) * smoothstep(-0.1, 0.5, ndl);  // damar yönünde ince saten
+    float spec = pow(max(dot(N, H), 0.0), 36.0);
+    float back = pow(max(0.0, dot(-uLight, V) * 0.5 + 0.5), 2.0) * max(0.0, -ndl);           // yapraktan geçen ışık
+    float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 4.0);
+    vec3 c = alb * (uAmb + uLightCol * diff);
+    c += alb * uLightCol * back * m.y * 0.8;
+    vec3 sheenCol = uLightCol * mix(vec3(1.0), alb / max(max(alb.r, alb.g), max(alb.b, 1e-4)), 0.55);  // parlama yaprağın renginde
+    c += sheenCol * (aniso * 0.16 + spec * 0.05) * m.x;
+    c += uRim * fres * 0.07 * m.x;
+    return c;
+  }
+`;
+
+// --- arka plan: fotoğraftaki duvar, pencere ışığı, kayıt ve yaprak gölgeleri ---
+// Işık huzmeleri ve toz aynı ekran koordinatlarını kullanır.
+const crop = { value: new THREE.Vector4(0,0,1,1) };
+const beamPower = { value: 0 };
+const BEAM_GLSL = /* glsl */`
+  float beam(vec2 st) {
+    float h = 1.0-st.y;
+    float x = (st.x-0.22-0.53*h)/(0.72+0.9*h);
+    vec3 d = (x-vec3(-0.15,0.01,0.18))/vec3(0.065,0.10,0.038);
+    return dot(exp(-d*d),vec3(0.58,0.92,0.46))*(1.0-0.63*h);
+  }
+`;
+const panelOrigin = { value:new THREE.Vector2() };
+const bgMat = new THREE.ShaderMaterial({
+  uniforms: {
+    uPanel: panelOrigin, uCrop: crop, uBeam: beamPower, uRes: { value: new THREE.Vector2(1, 1) }, uTime: U.uTime, uRoom: U.uRoom,
+    cLight: { value: linV('#d8b3bb') }, cWall: { value: linV('#7c606c') }, cDark: { value: linV('#3b2c35') },
+  },
+  vertexShader: `uniform vec4 uCrop; varying vec2 vUv; void main(){ vUv = uCrop.xy + uv*uCrop.zw; gl_Position = vec4(position.xy, 0.9999, 1.0); }`,
+  fragmentShader: /* glsl */`
+    varying vec2 vUv; uniform vec2 uRes; uniform float uTime, uRoom; uniform vec3 cLight, cWall, cDark;
+    ${BEAM_GLSL}
+    uniform float uBeam; uniform vec2 uPanel;
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+      return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
+    float fbm(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ s += a * noise(p); p *= 2.03; a *= 0.5; } return s; }
+    void main(){
+      float asp = uRes.x / uRes.y;
+      vec2 p = vec2(vUv.x * asp, vUv.y);
+      float r = length((p - vec2(0.25, 0.78)) * vec2(0.85, 1.0));
+      vec3 col = mix(cWall, cDark, smoothstep(0.05, 1.35, r));
+      vec2 q = p; q.x -= (q.y - 0.5) * 0.2;
+      float win = smoothstep(0.0, 0.09, q.x - 0.03) * smoothstep(0.0, 0.09, 0.6 - q.x) * smoothstep(0.0, 0.12, q.y - 0.08);
+      float bars = max(1.0 - smoothstep(0.01, 0.05, abs(q.x - 0.31)),
+                   max(1.0 - smoothstep(0.01, 0.045, abs(q.y - 0.43)), 1.0 - smoothstep(0.01, 0.045, abs(q.y - 0.8))));
+      float clockTime = min(uTime, 14.0);
+      vec2 lp = q * vec2(4.2, 3.4) + vec2(sin(clockTime * 0.15) * 0.05, clockTime * 0.01);
+      float leaves = smoothstep(0.5, 0.68, fbm(lp) + 0.25 * (0.35 - q.y));
+      float light = win * (1.0 - 0.85 * bars) * (1.0 - 0.65 * leaves);
+      col = mix(col, cLight, light * 0.78);
+      col *= mix(1.0, 0.5, smoothstep(0.55, 1.5, length((vUv - vec2(0.42, 0.58)) * vec2(asp, 1.0))));
+      vec3 lit = col*uRoom + vec3(0.18,0.128,0.10)*beam(vUv)*uBeam;
+      // İsmin arkasında pencere ışığını biraz kıs, ince italik çizgiler kaybolmasın.
+      if (uTime>14.3 && uTime<22.8) {
+        vec2 delta = (vUv-(asp>=1.25 ? vec2(0.265,0.555) : vec2(0.5,0.795)))*vec2(asp,1.0);
+        float width = asp>=1.25 ? min(0.43*asp,0.94) : min(0.75*asp,0.54);
+        float veil = smoothstep(14.3,16.45,uTime)*(1.0-smoothstep(20.35,22.8,uTime));
+        lit *= 1.0-0.51*veil*(1.0-smoothstep(0.35,0.88,length(delta*vec2(1.0,1.55))/width));
+      }
+      if (uTime>0.85 && uTime<2.12) {
+        float t = uTime-0.85;
+        float d = length((vUv-uPanel)*vec2(asp,1.0));
+        float ring = (d-1.05*t)/(0.02+0.07*t);
+        float energy = smoothstep(0.0,0.08,t)*(1.0-smoothstep(0.0,1.27,t));
+        lit += vec3(1.0,0.61,0.71)*energy*(0.42*exp(-ring*ring)+1.35*exp(-5.3*d-3.0*t));
+      }
+      gl_FragColor = vec4(lit,1.0);
+    }`,
+  depthWrite: false, depthTest: false,
+});
+const bg = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), bgMat);
+bg.frustumCulled = false; bg.renderOrder = -10;
+scene.add(bg);
+
+// Çiçeğin boğazından yayılan, yumuşak kenarlı ışık.
+const flare = new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({
+  uniforms:{uBeat:U.uBeat,uBurst:U.uBurst},
+  transparent:true, depthWrite:false, depthTest:false, blending:THREE.AdditiveBlending,
+  vertexShader: /* glsl */`
+    uniform float uBeat,uBurst;
+    varying vec2 vP;
+    void main() {
+      vP = position.xy;
+      vec4 mv = modelViewMatrix*vec4(-0.16*uBeat,0.15+0.16*uBeat,0.32*uBeat,1.0);
+      mv.xy += vP*(0.57+0.81*uBurst);
+      gl_Position = projectionMatrix*mv;
+    }`,
+  fragmentShader: /* glsl */`
+    uniform float uBeat,uBurst;
+    varying vec2 vP;
+    void main() {
+      float r = length(vP);
+      float halo = exp(-5.5*r)+2.0*exp(-48.0*r*r);
+      float streak = exp(-abs(vP.y)*88.0-abs(vP.x)*4.8);
+      gl_FragColor = vec4(vec3(1.0,0.61,0.56)*(halo+streak),0.23*uBeat+0.88*uBurst);
+    }`
+}));
+flare.frustumCulled=false;
+flare.renderOrder=3;
+flower.add(flare);
+
+// --- alt yüzey (yazının altındaki yaprak dokusu), aynı ışıkla ---
+const backMat = new THREE.ShaderMaterial({
+  uniforms: U,
+  vertexShader: /* glsl */`
+    ${SHADE_GLSL}
+    attribute vec2 aMotion; attribute float aReveal;
+    attribute vec3 aPos0, aNrm0, aTan, color; attribute vec2 aMat;
+    varying vec2 vSkin; varying vec3 vN, vW, vAlb, vT; varying vec2 vMat;
+    void main() {
+      float bloom = opening(aMotion.x);
+      vSkin = vec2(aReveal, glow(aMotion,position));
+      vec3 p = mix(aPos0, position, bloom);
+      vec3 n = normalize(mix(aNrm0, normal, bloom));
+      p += sway(p);
+      vec4 w = modelMatrix * vec4(p, 1.0);
+      vW = w.xyz; vN = normalize(mat3(modelMatrix) * n); vT = normalize(mat3(modelMatrix) * aTan);
+      vAlb = color; vMat = aMat;
+      gl_Position = projectionMatrix * viewMatrix * w;
+    }`,
+  fragmentShader: /* glsl */`
+    ${SHADE_GLSL}
+    varying vec2 vSkin; varying vec3 vN, vW, vAlb, vT; varying vec2 vMat;
+    void main() {
+      float ink = smoothstep(0.0, 0.58, uTime - vSkin.x);
+      if (ink < 0.005) discard;
+      vec3 V = normalize(cameraPosition - vW);
+      vec3 N = normalize(vN); if (dot(N, V) < 0.0) N = -N;
+      gl_FragColor = vec4(shade(vAlb, N, normalize(vT), V, vMat * 0.8) * vSkin.y, 0.96 * ink);
+    }`,
+  side: THREE.DoubleSide, transparent: true,
+  polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1,
+});
+const S1b = mkState(), S0b = mkState();
+function backing(Sw1, Sw0, albFn, mat, nu = 48, nv = 18) {
+  Sw0 = Sw0 || Sw1;
+  const motion = [], reveal = new THREE.BufferAttribute(new Float32Array((nu+1)*(nv+1)), 1);
+  surfaces.push({ first: surfaces.at(-1)?.end ?? 0, end: A.slot.length, nu, nv, reveal });
+  const p1 = [], p0 = [], n1 = [], n0 = [], tn = [], col = [], mt = [], idx = [];
+  for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) {
+    const u = i / nu, v = -1 + 2 * j / nv;
+    motion.push(openAt, u);
+    frameAt(Sw1, u, v, S1b); frameAt(Sw0, u, v, S0b);
+    p1.push(S1b.P.x, S1b.P.y, S1b.P.z); n1.push(S1b.N.x, S1b.N.y, S1b.N.z); tn.push(S1b.T.x, S1b.T.y, S1b.T.z);
+    p0.push(S0b.P.x, S0b.P.y, S0b.P.z); n0.push(S0b.N.x, S0b.N.y, S0b.N.z);
+    const c = toLin(albFn(u, v)).map(x => x * BACK_GAIN); col.push(...c); mt.push(mat[0], mat[1]);
+  }
+  for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a = i * (nv + 1) + j, b = a + nv + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(p1, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(n1, 3));
+  g.setAttribute('aPos0', new THREE.Float32BufferAttribute(p0, 3));
+  g.setAttribute('aNrm0', new THREE.Float32BufferAttribute(n0, 3));
+  g.setAttribute('aTan', new THREE.Float32BufferAttribute(tn, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.setAttribute('aMat', new THREE.Float32BufferAttribute(mt, 2));
+  g.setAttribute('aMotion', new THREE.Float32BufferAttribute(motion, 2));
+  g.setAttribute('aReveal', reveal);
+  g.setIndex(idx);
+  const m = new THREE.Mesh(g, backMat); m.renderOrder = 0; m.frustumCulled = false;
+  flower.add(m);
+}
+
+// ---------- renkler (referans fotoğraftan) ----------
+const P_BASE = hex('#6c4762'), P_TIP = hex('#4c2f46'), P_EDGE = hex('#916683'), P_THROAT = hex('#c49497'), P_RIB = hex('#86607c');
+const P_BACK = hex('#5a3a55');
+function petalAlb(seedA) {
+  return (u, v, side = 1) => {
+    let c = mix3(P_BASE, P_TIP, smooth(0.55, 1, u));
+    c = mix3(c, P_EDGE, Math.pow(Math.abs(v), 3) * 0.55);
+    c = mix3(c, P_RIB, Math.exp(-v * v * 40) * 0.5);
+    const streak = 0.86 + 0.26 * (0.5 + 0.5 * Math.sin(v * 23 + seedA) * Math.sin(v * 7.1 + seedA * 2 + u * 2));
+    c = c.map(x => x * streak);
+    if (side === 1) c = mix3(c, P_THROAT, (1 - smooth(0.03, 0.3, u)) * Math.exp(-v * v * 4) * 0.8);
+    else c = mix3(c, P_BACK, 0.45);
+    return c;
+  };
+}
+
+// ---------- tek zambak ----------
+const lilyDir = new V3(-0.6, 0.45, 0.82).normalize();
+const lilyQ = new THREE.Quaternion().setFromUnitVectors(Y, lilyDir).multiply(new THREE.Quaternion().setFromAxisAngle(Y, 0.35));
+const LPOS = new V3(0, 0.15, 0);
+const LM = new THREE.Matrix4().compose(LPOS, lilyQ, new V3(1, 1, 1));
+const LM0 = new THREE.Matrix4().compose(LPOS, lilyQ, new V3(0.3, 0.5, 0.3)); // tomurcukta ercikler içeride
+
+for (let i = 0; i < 6; i++) {
+  const inner = i % 2 === 0;
+  openAt = 10.65 + (inner ? 0.18 : 0) + [0.08, 0, 0.15, 0.13, 0, 0.06][i];
+  const base = {
+    L: (inner ? 1.08 : 1.02) * (0.96 + rand() * 0.08),
+    W: inner ? 0.32 : 0.23,
+    r0: 0.03,
+    phi: i * Math.PI / 3 + (rand() - 0.5) * 0.08,
+    ph: rand() * 6.28,
+  };
+  const open = makePetal({ ...base,
+    theta0: (inner ? 1.15 : 1.05) + (rand() - 0.5) * 0.1,
+    k: (inner ? 1.95 : 1.8) + (rand() - 0.5) * 0.25,
+    cup: inner ? 0.42 : 0.3, wave: inner ? 0.07 : 0.05,
+    ruffle: inner ? 0.07 : 0.035, bend: (rand() - 0.5) * 0.12,
+  });
+  const closed = makePetal({ ...base,
+    L: base.L * 0.95, W: base.W * (inner ? 0.5 : 0.6),
+    theta0: inner ? 1.36 : 1.33, k: inner ? -0.6 : -0.56,
+    cup: inner ? 0.75 : 0.6, wave: 0.01, ruffle: 0, bend: 0,
+    r0: inner ? 0.02 : 0.03,
+  });
+  const Sw1 = wrap(open.S, LM), Sw0 = wrap(closed.S, LM);
+  const alb = petalAlb(i * 1.7 + 0.4);
+  addSurface({ Sw1, Sw0, hw: open.hw, Wmax: open.W, back: true, backDensity: 0.6, midrib: true, alb, mat: [1, 0.55] });
+  addSpots(Sw1, Sw0, open.hw, inner ? 70 : 45, i);
+  backing(Sw1, Sw0, (u, v) => alb(u, v, 1), [1, 0.55], 72, 28);
+}
+
+// Ercikler ve dişicik
+const FIL = (u, v) => mix3(hex('#d9bcc4'), hex('#b98fa0'), u);
+const anthers = [];
+const ANTH = () => mix3(hex('#4a1a12'), hex('#7a3424'), rand());
+for (let i = 0; i < 6; i++) {
+  openAt = 10.98 + i * 0.046;
+  const a = i * Math.PI / 3 + Math.PI / 6 + (rand() - 0.5) * 0.25;
+  const R = new V3(Math.cos(a), 0, Math.sin(a));
+  const len = 0.64 + rand() * 0.1;
+  const local = [0, 0.33, 0.66, 1].map(t => R.clone().multiplyScalar(0.02 + 0.2 * t + 0.14 * t * t).add(Y.clone().multiplyScalar(0.02 + len * t - 0.07 * t * t)));
+  const c1 = new THREE.CatmullRomCurve3(local.map(p => p.clone().applyMatrix4(LM)));
+  const c0 = new THREE.CatmullRomCurve3(local.map(p => p.clone().applyMatrix4(LM0)));
+  const t1 = makeTube(c1, 0.0085, u => 1 - 0.35 * u), t0 = makeTube(c0, 0.0085 * 0.5, u => 1 - 0.35 * u);
+  addSurface({ Sw1: t1.S, Sw0: t0.S, h: H * 0.8, hw: t1.hw, Wmax: t1.W, alb: FIL, mat: [0.5, 0.3] });
+  backing(t1.S, t0.S, FIL, [0.5, 0.3], 24, 6);
+  // başçık: sapın ucuna dik oturan kapsül
+  const mkAnther = (curve, s) => {
+    const tip = curve.getPointAt(1), tan = curve.getTangentAt(1);
+    const side = new V3().crossVectors(tan, new V3(Math.cos(a * 3), 0.3, Math.sin(a * 3))).normalize();
+    const rev = makeRev(0.1 * s, 0.02 * s, u => Math.pow(Math.sin(Math.PI * u), 0.6));
+    const M = new THREE.Matrix4().compose(tip.clone().addScaledVector(side, -0.05 * s), new THREE.Quaternion().setFromUnitVectors(Y, side), new V3(1, 1, 1));
+    return { Sw: wrap(rev.S, M), rev };
+  };
+  const an1 = mkAnther(c1, 1), an0 = mkAnther(c0, 0.5);
+  anthers.push({ tip: c1.getPointAt(1), time: openAt + (Math.PI - Math.atan(0.58))/8.3 });
+  const ac = ANTH();
+  addSurface({ Sw1: an1.Sw, Sw0: an0.Sw, h: H * 0.7, hw: an1.rev.hw, Wmax: an1.rev.W, sign: -1, alb: () => ac, mat: [0.25, 0] });
+  backing(an1.Sw, an0.Sw, () => ac, [0.25, 0], 14, 10);
+}
+{
+  openAt = 11.27;
+  const local = [0, 0.5, 1].map(t => new V3(0.05 * t * t, 0.03 + 0.76 * t, 0.02 * t));
+  const c1 = new THREE.CatmullRomCurve3(local.map(p => p.clone().applyMatrix4(LM)));
+  const c0 = new THREE.CatmullRomCurve3(local.map(p => p.clone().applyMatrix4(LM0)));
+  const t1 = makeTube(c1, 0.01), t0 = makeTube(c0, 0.005);
+  const PIS = () => hex('#c9a9b6');
+  addSurface({ Sw1: t1.S, Sw0: t0.S, h: H * 0.8, hw: t1.hw, Wmax: t1.W, alb: PIS, mat: [0.5, 0.3] });
+  backing(t1.S, t0.S, PIS, [0.5, 0.3], 24, 6);
+  const mkStig = (curve, s) => {
+    const tip = curve.getPointAt(1), tan = curve.getTangentAt(1);
+    const rev = makeRev(0.035 * s, 0.024 * s, u => Math.pow(Math.sin(Math.PI * (0.15 + 0.85 * u)), 0.5));
+    const M = new THREE.Matrix4().compose(tip, new THREE.Quaternion().setFromUnitVectors(Y, tan), new V3(1, 1, 1));
+    return { Sw: wrap(rev.S, M), rev };
+  };
+  const s1 = mkStig(c1, 1), s0 = mkStig(c0, 0.5);
+  const ST = () => hex('#7a4a5e');
+  addSurface({ Sw1: s1.Sw, Sw0: s0.Sw, h: H * 0.7, hw: s1.rev.hw, Wmax: s1.rev.W, sign: -1, alb: ST, mat: [0.6, 0.1] });
+  backing(s1.Sw, s0.Sw, ST, [0.6, 0.1], 12, 10);
+}
+
+openAt = -1;
+// Sap ve dağınık mızrak yapraklar (fotoğraftaki koyu, parlak yapraklar)
+const stemCurve = new THREE.CatmullRomCurve3([
+  LPOS.clone().addScaledVector(lilyDir, -0.04),
+  new V3(0.1, -0.32, -0.16),
+  new V3(0.22, -1.1, -0.22),
+  new V3(0.27, -2.5, -0.12),
+]);
+const STEM = (u, v) => mix3(hex('#3a3a2c'), hex('#262620'), u);
+{
+  const tube = makeTube(stemCurve, 0.034, u => 0.75 + 0.25 * u);
+  addSurface({ Sw1: tube.S, hw: tube.hw, Wmax: tube.W, alb: STEM, mat: [0.35, 0.05] });
+  backing(tube.S, null, STEM, [0.35, 0.05], 80, 10);
+}
+const LEAF = (u, v, side = 1) => {
+  let c = mix3(hex('#2e2c27'), hex('#1d1b1a'), smooth(0.4, 1, u));
+  c = mix3(c, hex('#4a463c'), Math.exp(-v * v * 40) * 0.5);
+  return side === 1 ? c : mix3(c, hex('#3a3934'), 0.4);
+};
+const leafSpecs = [[0.2, 2.6, 0.62], [0.3, -0.7, 0.7], [0.41, 1.4, 0.74], [0.5, -2.2, 0.78], [0.6, 0.4, 0.8], [0.7, 3.4, 0.82], [0.8, -1.4, 0.78], [0.9, 2.0, 0.72]];
+leafSpecs.forEach(([su, yaw, L]) => {
+  const p = stemCurve.getPointAt(su);
+  const pt = makePetal({ L, W: 0.06, theta0: 0.95, k: 1.0, cup: -0.3, r0: 0.02, phi: 0, wave: 0.02, ruffle: 0.02, ph: yaw, shape: [0.55, 0.9] });
+  const M = new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromEuler(new THREE.Euler(0.05, yaw, 0.12)), new V3(1, 1, 1));
+  const Sw = wrap(pt.S, M);
+  addSurface({ Sw1: Sw, hw: pt.hw, Wmax: pt.W, back: true, backDensity: 0.45, alb: LEAF, mat: [0.75, 0.05] });
+  backing(Sw, null, (u, v) => LEAF(u, v, 1), [0.75, 0.05], 36, 8);
+});
+
+// ---------- örnekli yazı mesh'i ----------
+const COUNT = A.t1.length / 3;
+let minY = Infinity, maxY = -Infinity;
+for (let i = 0; i < COUNT; i++) { minY = Math.min(minY, A.t1[i * 3 + 1]); maxY = Math.max(maxY, A.t1[i * 3 + 1]); }
+const doneAt = new Float32Array(COUNT);
+const flight = new Float32Array(COUNT * 4), origins = new Float32Array(COUNT * 4);
+const emitter = new V3();
+const turkish = LANGS.findIndex(([name]) => name === 'Türkçe');
+for (let i = 0; i < COUNT; i++) {
+  const slot = A.slot[i], height = (A.t1[3*i+1] - minY) / (maxY - minY);
+  // Benekler son satırdan yarım saniye sonra, son yazıların ardından yola çıkar.
+  flight[4*i] = slot === DOT ? lineTime(LANGS.length-1) + 0.53 + 0.52*height + 0.08*rand()
+    : lineTime(slot === TR_ITALIC ? turkish : slot) + height + 0.085*rand();
+  flight[4*i+2] = rand();
+  flight[4*i+3] = rand();
+}
+
+// Yakın yüksekliklere inecek sözcükler aynı akıntıdan ayrılır.
+// Sıralama yalnızca kurulumda yapılır, altı kolun yoğunluğu eşit kalır.
+const currents = new Float32Array(COUNT);
+const byHeight = Uint32Array.from({length: COUNT}, (_, i) => i);
+byHeight.sort((a, b) => A.t0[3*a+1] - A.t0[3*b+1]);
+byHeight.forEach((id, rank) => { currents[id] = Math.floor(6*rank/COUNT); });
+
+// Komşu damarların iniş saatlerini yüzeyin kendi (u,v) ızgarasına yay.
+function fillSkin({ first, end, nu, nv, reveal }) {
+  const weights = new Float32Array(reveal.count);
+  const values = reveal.array;
+  values.fill(0);
+  let sum = 0, count = 0;
+  for (let k = first; k < end; k++) {
+    if (A.slot[k] === DOT) continue;
+    const x = A.motion[2*k+1]*nu, y = (A.lateral[k]+1)*nv*0.5;
+    const land = flight[4*k] + flight[4*k+1];
+    // İlk inen yazılara ağırlık ver, geç gelen diller dokuyu bekletmesin.
+    const early = Math.exp(-0.95*(land-3));
+    sum += early*land; count += early;
+    for (let i = Math.max(0, Math.ceil(x-4)); i <= Math.min(nu, x+4); i++) {
+      for (let j = Math.max(0, Math.ceil(y-3)); j <= Math.min(nv, y+3); j++) {
+        const w = early * Math.max(0, 1 - ((i-x)/4)**2 - ((j-y)/3)**2);
+        const index = i*(nv+1)+j;
+        weights[index] += w;
+        values[index] += w*land;
+      }
+    }
+  }
+  for (let i = 0; i < values.length; i++) {
+    values[i] = Math.min(8.85, weights[i] ? values[i]/weights[i] : count ? sum/count : 7.5);
+  }
+  reveal.needsUpdate = true;
+}
+
+const quad = new THREE.PlaneGeometry(1, 1);
+const geo = new THREE.InstancedBufferGeometry();
+geo.index = quad.index;
+geo.setAttribute('position', quad.attributes.position);
+geo.setAttribute('uv', quad.attributes.uv);
+const ia = (arr, n) => new THREE.InstancedBufferAttribute(arr instanceof Float32Array ? arr : new Float32Array(arr), n);
+geo.setAttribute('aT0', ia(A.t0, 3)); geo.setAttribute('aT1', ia(A.t1, 3));
+geo.setAttribute('aN0', ia(A.n0, 3)); geo.setAttribute('aN1', ia(A.n1, 3));
+geo.setAttribute('aU0', ia(A.u0, 3)); geo.setAttribute('aU1', ia(A.u1, 3));
+geo.setAttribute('aOriginC', ia(origins, 4));
+// Dört bileşen tek konum kullanır. İlk ikisi açılış saati ve yüzey koordinatı.
+const cues = new Float32Array(4*COUNT);
+for (let i = 0; i < COUNT; i++) {
+  cues[4*i] = A.motion[2*i];
+  cues[4*i+1] = A.motion[2*i+1];
+  cues[4*i+2] = +(A.slot[i] === TR_ITALIC);
+}
+// Uçtaki gerçek sözcükleri seç. Her çiçek yaprağı sırayla bir veya iki sözcük bırakır.
+const releases = [0, 5.2, 11.3, 15.9, 22.4, 27.2];
+[1,4,3,0,5,2].forEach((petal, k) => {
+  const {first, end} = surfaces[petal];
+  const tips = [];
+  for (let i = first; i < end; i++) {
+    if (A.slot[i] < LANGS.length && A.motion[2*i+1] > 0.88) tips.push(i);
+  }
+  tips.sort((a,b) => A.motion[2*b+1]-A.motion[2*a+1]);
+  tips.slice(0, 1+k%2).forEach((id,j) => { cues[4*id+3] = 25.5 + releases[k] + j*0.38; });
+});
+geo.setAttribute('aMotion', ia(cues, 4));
+// Harflerin mürekkep maskesinden eşit aralıklı örnekler al.
+// Yerel kovaryansın ana ekseni, kıvrımlarda bile kalemin yönünü verir.
+function namePoints() {
+  const pad = document.createElement('canvas');
+  pad.width = 1280; pad.height = 600;
+  const ctx = pad.getContext('2d', {willReadFrequently:true});
+  ctx.font = 'italic 500 320px "Cormorant Garamond", Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('İlayda',640,385,1180);
+  const {width:w,height:h} = pad;
+  const pixels = ctx.getImageData(0,0,w,h).data;
+  const ink = [];
+  let left=w, right=0, top=h, bottom=0;
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+    const k = y*w+x;
+    if (pixels[4*k+3]<100) continue;
+    ink.push(k);
+    left=Math.min(left,x); right=Math.max(right,x);
+    top=Math.min(top,y); bottom=Math.max(bottom,y);
+  }
+  const data = new Float32Array(4*COUNT);
+  if (!ink.length) return data;
+  const ids = [];
+  for (const {first,end} of surfaces.slice(0,6)) {
+    for (let i=first;i<end;i++) {
+      if (A.slot[i]<LANGS.length && !cues[4*i+3] &&
+         (A.n1[3*i+2]<0 || Math.abs(A.lateral[i])>0.62)) ids.push(i);
+    }
+  }
+  // Uçuşun sabit tohumlarını kullanarak aynı bölgeden toplu kopmayı önle.
+  ids.sort((a,b)=>flight[4*a+2]-flight[4*b+2]);
+  const width = Math.max(1,right-left), total = Math.min(2000,ids.length);
+  for (let j=0;j<total;j++) {
+    const id = ids[j], k = ink[Math.floor((j+0.5)*ink.length/total)];
+    const x=k%w, y=Math.floor(k/w);
+    let n=0, sx=0, sy=0, xx=0, xy=0, yy=0;
+    for (let v=-24;v<=24;v+=2) for (let u=-24;u<=24;u+=2) {
+      if (u*u+v*v>576 || !(pixels[(k+u+v*w)*4+3]>100)) continue;
+      n++; sx+=u; sy-=v; xx+=u*u; xy-=u*v; yy+=v*v;
+    }
+    const angle = 0.5*Math.atan2(2*(n*xy-sx*sy),n*(xx-yy)-sx*sx+sy*sy);
+    const dx = (x-(left+right)*0.5)/width;
+    data.set([dx,((top+bottom)*0.5-y)/width,angle,0.1+0.62*(dx+0.5)+0.28*flight[4*id+3]],id*4);
+  }
+  return data;
+}
+// Boyut ve malzeme tek konumda. Konum ve UV dahil toplam 15 öznitelik.
+const dimensions = new Float32Array(COUNT*4);
+for (let i=0;i<COUNT;i++) dimensions.set([A.sz[2*i],A.sz[2*i+1],A.mat[2*i],A.mat[2*i+1]],4*i);
+geo.setAttribute('aDim', ia(dimensions,4));
+geo.setAttribute('aLetter', ia(namePoints(),4));
+geo.setAttribute('aUV', ia(A.uv, 4));
+geo.setAttribute('aColor', ia(A.col, 3));
+
+geo.setAttribute('aFlight', ia(flight, 4));
+geo.instanceCount = COUNT;
+
+const tex = new THREE.CanvasTexture(atlas);
+tex.flipY = false;
+tex.colorSpace = THREE.NoColorSpace;
+tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+tex.minFilter = THREE.LinearMipmapLinearFilter;
+
+const nameSlot = slots[NAME];
+const hit = new V3(), hitAxis = new V3();
+const impact = { value: -1 };
+const titleFrame = {value:new THREE.Vector4()};
+const SPINE_GLSL = /* glsl */`
+    // Altı şerit sapın çevresinde bir turdan biraz fazla döner.
+    // Kıvrım yalnızca şeride ve yol üzerindeki konuma bağlıdır.
+    vec3 spine(float q, float lane) {
+      float h = max(0.0, (q - 0.20) / 0.62);
+      float turn = 0.42 + 6.72*h + 0.045*lane;
+      float curl = sin(2.0*turn + 0.38*lane) + 0.44*sin(3.0*turn+lane);
+      float radius = 0.91 - 0.39*h + 0.043*lane + 0.046*curl;
+      vec3 axis = vec3(0.13 - 0.35*h, -0.90 + 1.31*h, -0.14 + 0.34*h);
+      vec3 coil = axis + vec3(-radius*cos(turn), lane*0.175 + 0.052*curl, radius*sin(turn));
+      // Panelden çıkan kollar sarmala kesintisiz bağlanır.
+      float f = clamp(5.0*q, 0.0, 1.0);
+      vec3 lead = vec3(0.46, 0.36 + lane*0.11, -0.18);
+      vec3 joinDir = vec3(0.22 + 0.03*lane, 0.15, 0.46);
+      // İki kol objektife yaklaşırken ekran merkezine doğru yay çizer.
+      if (abs(lane)==1.5) {
+        float nearPass = smoothstep(0.20,0.37,q)*(1.0-smoothstep(0.37,0.56,q));
+        coil = mix(coil,vec3(0.19*lane+0.29*sin(turn),0.14*lane+0.13*cos(turn),2.95),nearPass);
+      }
+      return mix(uEmitter, coil, f*f*(3.0-2.0*f))
+           + 3.0*f*(1.0-f)*((1.0-f)*lead - f*joinDir);
+    }
+`;
+const textMat = new THREE.ShaderMaterial({
+  uniforms: { ...U, uTitle:titleFrame, uHit: {value: hit}, uHitAxis: {value: hitAxis}, uImpact: impact,
+    uName: {value: new THREE.Vector4(nameSlot.u, nameSlot.v, nameSlot.uw, nameSlot.vh)},
+    uEmitter: { value: emitter }, uAtlas: { value: tex } },
+  vertexShader: /* glsl */`
+    ${SHADE_GLSL}
+    uniform vec3 uEmitter;
+    // WebGL'de en fazla 16 attribute: şerit numarası aOrigin'in w bileşeninde
+    attribute vec4 aOriginC;
+
+    ${SPINE_GLSL}
+    attribute vec3 aT0, aT1, aN0, aN1, aU0, aU1, aColor;
+    uniform vec3 uHit, uHitAxis;
+    uniform float uImpact;
+    uniform vec4 uTitle; attribute vec4 aLetter, aDim, aMotion; attribute vec4 aUV, aFlight;
+    varying vec2 vUv, vMat; varying vec3 vAlb, vN, vT, vW; varying vec4 vInk; varying vec2 vRibbon; varying vec4 vShow; varying float vRow, vLetter;
+    void main() {
+      vec2 aSize = aDim.xy, aMat = aDim.zw;
+      vec3 aOrigin = aOriginC.xyz; float aCurrent = aOriginC.w;
+      float age = uTime - aFlight.x;
+      if (age < 0.0) { gl_Position = vec4(2.0,2.0,2.0,1.0); return; }
+      float t = min(age / aFlight.y, 1.0);
+      float bloom = opening(aMotion.x);
+      vec3 tgt = mix(aT0, aT1, bloom);
+      vec3 n = normalize(mix(aN0, aN1, bloom));
+      vec3 tu = normalize(mix(aU0, aU1, bloom));
+      tgt += sway(tgt);
+      vec3 center = tgt;
+      vec2 scale = vec2(1.0);
+      float fly = 0.0;
+      vRibbon = vec2(1.0, 0.0);
+      if (t < 1.0) {
+        float lane = aCurrent - 2.5;
+        float side = 2.0*aFlight.z - 1.0;
+        float phase = aFlight.w - 0.5;
+        // Küçük faz farkı akışı dağıtmadan sözcüklerin üst üste binmesini önler.
+        float q = t + (0.08*phase + 0.20*(2.0*t-1.0))*t*(1.0-t);
+        float path = min(q, 0.82);
+        vec3 mid = spine(path, lane);
+        vec3 velocity = (spine(path+0.002, lane) - spine(path-0.002, lane))*250.0;
+        vec3 along = normalize(velocity);
+        vec3 eye = normalize(cameraPosition - (modelMatrix*vec4(mid,1.0)).xyz);
+        vec3 across = normalize(cross(eye, along));
+        vec3 face = cross(along, across);
+        float twist = 1.01*sin(11.0*path + lane*0.55);
+        vec3 widthDir = across*cos(twist) + face*sin(twist);
+        float width = 0.086 + 0.018*sin(12.0*path + lane*0.4);
+        mid += widthDir*side*width*smoothstep(0.0,0.18,path);
+        mid += aOrigin*(1.0-smoothstep(0.0,0.14,path));
+
+        // Son kıvrımdan teğet boyunca ayrıl, yüzeye yaklaşınca yazıyı döndür.
+        float peel = clamp((q-0.82)/0.18, 0.0, 1.0);
+        float b = 1.0-peel;
+        vec3 handle = along*min(0.34, 0.06*length(velocity));
+        center = mix(mid, tgt, peel*peel*(3.0-2.0*peel))
+               + 3.0*b*peel*(b*handle + peel*n*0.075);
+        float settle = smoothstep(0.12, 1.0, peel);
+        tu = normalize(mix(along, normalize(tu-n*dot(n,tu)), settle));
+        n = normalize(mix(face, n, settle));
+        fly = 1.0 - smoothstep(0.0, 0.92, peel);
+        scale = vec2(1.8 - 0.8*smoothstep(0.0,1.0,q));
+        scale.x *= 1.0 + 0.58*min(1.0,length(velocity)/(4.0*aFlight.y))*b;
+        float depth = dot(center, eye);
+        float rim = smoothstep(0.52,1.0,side);
+        float head = smoothstep(0.66,0.81,q)*b;
+        vRibbon = vec2(mix(0.56,1.0,smoothstep(-0.95,0.85,depth)), 0.22*rim + 0.67*head);
+      }
+      // İsim damar boyunca ışığın hemen ardından belirir.
+      float pulse = 0.0, opacity = 1.0, reveal = 0.0;
+      if (aMotion.z > 0.5) {
+        float d = uTime - aMotion.x - 0.15 - 0.79*aMotion.y;
+        reveal = smoothstep(-0.23,0.23,d);
+        float echo = uTime-22.95-0.6*(aMotion.x-10.65)-1.42*aMotion.y;
+        pulse = 1.3*(1.0-smoothstep(0.0,0.38,abs(d))) + 3.2*(1.0-smoothstep(0.0,0.30,abs(echo)));
+        scale *= mix(vec2(1.0),vec2(0.63,1.32),reveal);
+      }
+      if (uImpact >= 0.0 && t >= 1.0) {
+        vec3 delta = center - uHit;
+        float r = length(delta - uHitAxis*dot(delta,uHitAxis));
+        float dt = uImpact - r*0.64;
+        if (dt > 0.0) {
+          float wave = exp(-5.0*dt-0.65*r);
+          center += n*0.058*sin(19.0*dt)*wave;
+          pulse += 1.6*wave*smoothstep(0.0,0.055,dt);
+        }
+      }
+      // Aynı şeritler çiçekten ayrılır, yazıya dönüşür ve kendi yerlerine döner.
+      vLetter = 0.0;
+      if (aLetter.w > 0.0 && uTime > 14.3 && uTime < 22.8) {
+        float wait = aLetter.w;
+        float depart = smoothstep(14.3+wait,15.8+wait,uTime);
+        float arrive = smoothstep(20.2+wait,21.75+wait,uTime);
+        float f = depart-arrive;
+        if (f > 0.0) {
+          mat3 invView = transpose(mat3(viewMatrix));
+          vec3 dest = vec3(uTitle.xy+aLetter.xy*uTitle.z,-uTitle.w);
+          vec3 src = (modelViewMatrix*vec4(center,1.0)).xyz;
+          float arch = 4.0*f*(1.0-f);
+          float phase = aOriginC.w*1.0472 + 3.6*f + 2.0*arrive;
+          vec3 bend = vec3(0.17*cos(phase),0.19*sin(phase)+0.08,0.23+0.05*sin(phase));
+          center += invView*((dest-src)*f + arch*uTitle.z*bend);
+          float angle = aLetter.z + arch*(phase-3.0);
+          vec3 axis = invView*vec3(cos(angle),sin(angle),0.0);
+          tu = normalize(mix(tu,axis,smoothstep(0.0,0.61,f)));
+          n = normalize(mix(n,invView[2],smoothstep(0.0,0.61,f)));
+          float lock = smoothstep(0.35,1.0,f);
+          scale = mix(vec2(1.0+arch*0.75),uTitle.z*vec2(0.017,0.0052)/aSize,lock);
+          float sweep = (uTime-18.45)*0.48-aLetter.x;
+          float glint = 1.0-smoothstep(0.0,0.135,abs(sweep));
+          pulse += f*(0.85+0.44*arch+2.7*glint);
+          vLetter = lock;
+        }
+      }
+      if (aMotion.w > 0.0 && uTime >= aMotion.w) {
+        float f = mod(uTime-aMotion.w,33.0);
+        if (f < 4.6) {
+          float dir = aFlight.z < 0.5 ? -1.0 : 1.0;
+          center += vec3(dir*(0.14*f+0.09*sin(2.8*f)), -0.19*f-0.065*f*f, 0.18*sin(1.7*f)+0.1*f);
+          float angle = dir*(f*1.6+0.38*sin(f*3.0));
+          tu = mix(tu,vec3(cos(angle),sin(angle),0.0),smoothstep(0.0,0.6,f));
+          tu = normalize(tu);
+          n = normalize(mix(n,vec3(-tu.y*sin(f*2.4),tu.x*sin(f*2.4),cos(f*2.4)),smoothstep(0.0,0.6,f)));
+          scale *= 1.0 + 0.9*smoothstep(0.0,0.8,f);
+          opacity = 1.0-smoothstep(2.3,4.6,f);
+          pulse += 1.6*smoothstep(0.0,0.4,f);
+        } else opacity = smoothstep(4.6,5.5,f);
+      }
+      vRow = 1.0-uv.y;
+      vec3 tv = normalize(cross(n, tu));
+      n = normalize(cross(tu, tv));
+      vec3 p = center + tu*position.x*aSize.x*scale.x + tv*position.y*aSize.y*scale.y;
+      float landed = age - aFlight.y;
+      float flash = smoothstep(-0.055,0.0,landed)*(1.0-smoothstep(0.0,0.43,landed));
+      // Kısa kıvılcımlar, eldeki iniş zamanlarından doğrudan hesaplanır.
+      if (abs(landed)<0.12) pulse += 3.0*step(0.82,aFlight.w)*(1.0-smoothstep(0.0,0.12,abs(landed)));
+      vShow = vec4(uv.x, reveal, pulse, opacity);
+      vInk = vec4(1.1*min(1.0,t/0.35)-uv.x, fly, flash, glow(aMotion.xy,aT1));
+      vec4 w = modelMatrix * vec4(p, 1.0);
+      vW = w.xyz; vN = normalize(mat3(modelMatrix) * n); vT = normalize(mat3(modelMatrix) * tu);
+      vUv = vec2(aUV.x + uv.x * aUV.z, aUV.y + (1.0 - uv.y) * aUV.w);
+      vAlb = aColor; vMat = aMat;
+      gl_Position = projectionMatrix * viewMatrix * w;
+    }`,
+  fragmentShader: /* glsl */`
+    ${SHADE_GLSL}
+    uniform sampler2D uAtlas; uniform vec4 uName;
+    varying vec2 vUv, vMat; varying vec3 vAlb, vN, vT, vW; varying vec4 vInk; varying vec2 vRibbon; varying vec4 vShow; varying float vRow, vLetter;
+    void main() {
+      float glyph = texture2D(uAtlas, vUv).r;
+      if (vShow.y > 0.0) {
+        vec2 nameUV = vec2(uName.x + vShow.x*uName.z, uName.y + vRow*uName.w);
+        glyph = mix(glyph, texture2D(uAtlas, nameUV).r, vShow.y);
+      }
+      float a = glyph * vShow.w * smoothstep(0.0, 0.1, vInk.x) * mix(1.0, 0.43*vRibbon.x, vInk.y);
+      a = mix(a, min(1.0,glyph*1.9+0.14),vLetter);
+      if (a < 0.02) discard;
+      vec3 V = normalize(cameraPosition - vW);
+      vec3 lit = shade(vAlb, normalize(vN), normalize(vT), V, vMat);
+      vec3 fly = vec3(0.896, 0.694, 0.791) * (1.0 + vRibbon.y);
+      vec3 ink = mix(lit * vInk.w, fly, vInk.y);
+      ink += vec3(1.0,0.60,0.72)*vShow.z;
+      if (uTime>25.0) ink += vec3(0.13,0.075,0.04)*max(0.0,vInk.w-1.0);
+      gl_FragColor = vec4(mix(ink, vec3(2.6, 1.43, 1.58), (0.64+0.28*vInk.z)*vInk.z), a);
+    }`,
+  transparent: true, depthWrite: false, side: THREE.DoubleSide,
+});
+const textMesh = new THREE.Mesh(geo, textMat);
+textMesh.frustumCulled = false;
+textMesh.renderOrder = 1;
+flower.add(textMesh);
+
+// Parlak başlar ve incelen izler, yazılarla aynı sarmalı izler.
+const trailGeo = new THREE.InstancedBufferGeometry();
+trailGeo.index = quad.index;
+trailGeo.setAttribute('position',quad.attributes.position);
+trailGeo.setAttribute('uv',quad.attributes.uv);
+const trailData = new Float32Array(Math.floor(COUNT/12)*4);
+trailGeo.setAttribute('aTrail',ia(trailData,4));
+trailGeo.instanceCount = trailData.length/4;
+const trails = new THREE.Mesh(trailGeo,new THREE.ShaderMaterial({
+  uniforms:{uEmitter:textMat.uniforms.uEmitter,uTime:U.uTime},
+  transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+  vertexShader: /* glsl */`
+    uniform float uTime;
+    uniform vec3 uEmitter;
+    attribute vec4 aTrail;
+    varying vec2 vTail;
+    varying float vPower;
+    ${SPINE_GLSL}
+    void main() {
+      float t = (uTime-aTrail.x)/aTrail.y;
+      if (t < 0.0 || t>0.85) { gl_Position=vec4(2.0,2.0,2.0,1.0); return; }
+      float lane = aTrail.z;
+      float q = t+(0.08*(aTrail.w-0.5)+0.2*(2.0*t-1.0))*t*(1.0-t);
+      vec3 p = spine(q,lane);
+      vec3 v = (spine(q+0.002,lane)-spine(q-0.002,lane))*250.0;
+      vec3 axis = normalize(v);
+      vec3 eye = normalize(cameraPosition-(modelMatrix*vec4(p,1.0)).xyz);
+      vec3 side = normalize(cross(eye,axis));
+      float head = 1.0-smoothstep(0.0,0.075,abs(fract(q-0.72*uTime+0.08*lane)-0.5));
+      float twist = 1.01*sin(11.0*q+lane*0.55);
+      p += (side*cos(twist)+cross(axis,side)*sin(twist))*(aTrail.w-0.5)*0.14;
+      p += axis*(uv.x-0.88)*clamp(length(v)*0.017,0.055,0.22)+side*position.y*(0.015+0.027*head);
+      vTail = uv;
+      vPower = smoothstep(0.04,0.20,q)*(1.0-smoothstep(0.7,0.82,q))*(0.17+1.45*head);
+      gl_Position = projectionMatrix*modelViewMatrix*vec4(p,1.0);
+    }`,
+  fragmentShader: /* glsl */`
+    varying vec2 vTail;
+    varying float vPower;
+    void main() {
+      vec2 d = (vTail-vec2(0.88,0.5))*vec2(12.0,4.0);
+      float line = exp(-d.y*d.y*3.0)*vTail.x*vTail.x*(1.0-smoothstep(0.82,0.99,vTail.x));
+      gl_FragColor = vec4(1.7,0.84,1.02,vPower*(line+exp(-dot(d,d))));
+    }`
+}));
+trails.frustumCulled=false;
+trails.renderOrder=2;
+flower.add(trails);
+
+// Toz ve polen tek çizim çağrısında, doğrudan zamanla hareket eder.
+const seeds = [], sources = [];
+for (let i=0; i<600+360*anthers.length; i++) {
+  const a = anthers[Math.floor((i-600)/360)];
+  if (a) sources.push(a.tip.x,a.tip.y,a.tip.z);
+  else sources.push(rand(),rand(),0);
+  seeds.push(rand(),rand(),rand(),a ? a.time+rand()*0.09 : -1);
+}
+// Negatif zaman kodları içeri çekilen tozu ve dışarı yayılan halkayı ayırır.
+for (let i=0;i<2200;i++) {
+  sources.push(0,0.15,0);
+  seeds.push(rand(),rand(),rand(),i<800 ? -2 : -3);
+}
+const specks = new THREE.BufferGeometry();
+specks.setAttribute('position',new THREE.Float32BufferAttribute(sources,3));
+specks.setAttribute('aSeed',new THREE.Float32BufferAttribute(seeds,4));
+const pointSize = {value: renderer.getPixelRatio()};
+const mist = new THREE.Points(specks,new THREE.ShaderMaterial({
+  uniforms: {uTime:U.uTime,uBeam:beamPower,uCrop:crop,uPixel:pointSize},
+  transparent:true, depthWrite:false, blending:THREE.AdditiveBlending,
+  vertexShader: /* glsl */`
+    ${BEAM_GLSL}
+    uniform float uTime, uBeam, uPixel;
+    uniform vec4 uCrop;
+    attribute vec4 aSeed;
+    varying vec4 vDust;
+    void main() {
+      vec3 r = aSeed.xyz;
+      float a = r.x*6.283185;
+      float age = uTime - aSeed.w;
+      gl_Position = vec4(2.0,2.0,2.0,1.0);
+      gl_PointSize = 1.0;
+      if (aSeed.w < -1.5) {
+        if (uTime<9.0 || uTime>12.5) return;
+        vec3 axis = vec3(cos(a),sin(a),r.z-0.5);
+        vec4 mv = modelViewMatrix*vec4(position,1.0);
+        if (aSeed.w > -2.5) {
+          float f = clamp((uTime-9.0-0.64*r.y)/1.02,0.0,1.0);
+          float theta = a+1.9*f;
+          mv.xyz += vec3(-0.21,0.20,0.38) + vec3(cos(theta),sin(theta),axis.z)*(1.0-f*f)*(0.45+0.92*r.z);
+          gl_PointSize = (1.8+3.3*r.z)*uPixel;
+          vDust = vec4(2.5,1.4,1.18,smoothstep(0.0,0.35,f)*(1.0-smoothstep(0.86,1.0,f)));
+        } else {
+          float f = clamp((uTime-10.69-0.055*r.z)/1.65,0.0,1.0);
+          float radius = (1.0-exp(-3.0*f))*(1.76+0.12*r.y+0.35*pow(r.y,8.0));
+          mv.xyz += axis*radius;
+          mv.z += 0.39;
+          gl_PointSize = (2.0+4.2*r.z)*uPixel;
+          vDust = vec4(2.65,1.48,1.33,smoothstep(0.0,0.055,f)*(1.0-smoothstep(0.25,1.0,f)));
+        }
+        gl_Position = projectionMatrix*mv;
+      } else if (aSeed.w < 0.0) {
+        if (uBeam <= 0.0) return;
+        vec2 st = fract(position.xy + vec2(0.03*sin(uTime*0.43+a),-uTime*(0.009+0.012*r.y)));
+        float light = beam(st)*uBeam;
+        if (light < 0.025) return;
+        gl_Position = vec4(2.0*(st-uCrop.xy)/uCrop.zw-1.0,0.991,1.0);
+        float glint = smoothstep(24.5,25.5,uTime)*pow(max(0.0,cos(uTime*1.8+a)),18.0)*step(0.65,r.y);
+        gl_PointSize = (1.3+3.8*r.z+4.0*glint)*uPixel;
+        vDust = vec4(1.0,0.80,0.62,light*(0.54+0.26*sin(uTime*1.8+a)));
+        vDust.rgb += vec3(10.0,6.1,1.7)*glint;
+      } else {
+        if (age < 0.0 || age > 6.0) return;
+        float spread = (0.095+0.53*r.y)*(1.0-exp(-4.8*age));
+        vec3 p = position + vec3(cos(a),r.z*1.8-0.42,sin(a))*spread;
+        p += vec3(0.076*age+0.046*(sin(2.1*age+a)-sin(a)), -0.032*age*age, 0.026*age*cos(a));
+        vec4 mv = modelViewMatrix*vec4(p,1.0);
+        gl_Position = projectionMatrix*mv;
+        gl_PointSize = clamp((1.4+2.6*r.z)*4.0/max(0.1,-mv.z),1.0,9.0)*uPixel;
+        float sparkle = pow(max(0.0,cos(age*4.0+a)),8.0);
+        vec3 gold = mix(vec3(0.62,0.13,0.033),vec3(1.45,0.84,0.26),r.y);
+        vDust = vec4(gold*(0.96+1.55*sparkle),smoothstep(0.0,0.09,age)*(1.0-smoothstep(2.1,6.0,age)));
+      }
+    }`,
+  fragmentShader: /* glsl */`
+    varying vec4 vDust;
+    void main() {
+      float r = length(gl_PointCoord*2.0-1.0);
+      gl_FragColor = vec4(vDust.rgb,vDust.a*(1.0-smoothstep(0.12,1.0,r)));
+    }`
+}));
+mist.frustumCulled = false;
+mist.renderOrder = 2;
+flower.add(mist);
+
+// ---------- son işlem: hafif parlama + ton eşleme ----------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.5, 0.88);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+// ---------- kamera, kontrol ----------
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.dampingFactor = 0.06;
+controls.minDistance = 0.35; controls.maxDistance = 9; controls.enablePan = false;
+
+let autoCamera = true, distance = 4;
+controls.addEventListener('start', () => { autoCamera = false; });
+function dolly(cam, t) {
+  const pull = t < 9.45 ? 1 - smooth(0, 14, t) : (1 - smooth(0,14,9.45))*(1-smooth(9.45,14,t));
+  // Açılışta on derece yana süzülüp aynı kadraja dön.
+  const arc = smooth(9.45, 11.6, t) - smooth(11.6, 14, t);
+  const punch = smooth(10.44,10.94,t)*(1-smooth(10.94,12.72,t));
+  const shake = smooth(10.62,10.75,t)*(1-smooth(10.75,11.32,t));
+  cam.position.set(-0.1, 0.25 - 0.42*pull, distance*(1 + 0.25*pull-0.115*punch))
+    .applyAxisAngle(Y, arc*Math.PI/18).add(controls.target);
+  cam.lookAt(controls.target);
+  cam.rotateZ(0.003*shake*Math.sin(79*t));
+  cam.rotateX(0.0019*shake*Math.sin(103*t));
+  cam.updateMatrixWorld();
+}
+
+// İmlecin satır başını ve her satırın sonunu tek yerleşim ölçümünde al.
+function planFlights() {
+  const probe = codeEl.cloneNode(false);
+  probe.removeAttribute('id');
+  probe.style.cssText = 'position:absolute;visibility:hidden;inset:0;overflow:hidden';
+  probe.innerHTML = LINES.map(l => '<div class="row">' + colorize(l) + '<span class="cursor"></span></div>').join('');
+  codeEl.parentNode.appendChild(probe);
+  const left = probe.getBoundingClientRect().left;
+  const widths = Array.from(probe.querySelectorAll('.cursor'), el => el.getBoundingClientRect().left - left);
+  probe.remove();
+  const saved = lastTyped;
+  renderCode(0);
+  const cursor = codeEl.querySelector('.cursor').getBoundingClientRect();
+  const panel = codeEl.parentNode.getBoundingClientRect();
+  if (saved > 0) renderCode(saved);
+
+  // Kameranın önündeki düzlemi her kalkış anı için örnekle.
+  const cam = camera.clone(), point = new V3(), dest = new V3();
+  flower.updateMatrixWorld();
+  function project(x, t, out) {
+    dolly(cam, t);
+    const depth = cam.position.distanceTo(controls.target) - 0.87;
+    const z = dest.set(0, 0, -depth).applyMatrix4(cam.projectionMatrix).z;
+    out.set(2*x/innerWidth - 1, 1 - 2*(cursor.top + cursor.height/2)/innerHeight, z).unproject(cam);
+    return flower.worldToLocal(out);
+  }
+  const startX = cursor.left + cursor.width/2;
+  panelOrigin.value.set(startX/innerWidth,1-(cursor.top+cursor.height/2)/innerHeight);
+  project(startX, TYPE_START, emitter);
+  const samples = [], sampleRate = 240;
+  let line = 0;
+  const lastLaunch = lineTime(LANGS.length-1) + 1.14;
+  for (let k = 0; k <= Math.ceil(lastLaunch*sampleRate); k++) {
+    const t = k/sampleRate, chars = Math.floor(typedAt(t));
+    while (line < LINES.length-1 && LINE_OFF[line+1] <= chars) line++;
+    const x = startX + widths[line]*(chars-LINE_OFF[line])/LINES[line].length;
+    samples.push(project(Math.min(panel.right-12, x), t, new V3()));
+  }
+  for (let i = 0; i < COUNT; i++) {
+    const j = 4*i, r = flight[j+2]-0.5, s = flight[j+3]-0.5;
+    point.copy(samples[Math.floor(flight[j]*sampleRate)]);
+    point.x += 0.055*r; point.y += 0.045*s; point.z += 0.06*r*s;
+    const d = point.distanceTo(dest.fromArray(A.t0, 3*i));
+    point.sub(emitter).toArray(origins, 4*i); origins[4*i+3] = currents[i];
+    // Son satırların da tomurcuk açılmadan önce yerleşmesine zaman bırak.
+    const duration = Math.max(1.6, Math.min(3, 1.12 + 0.30*d + 0.16*s));
+    const remaining = Math.max(1.6, 9.12 + 0.25*r - flight[j]);
+    const blend = smooth(5.1, 7.6, flight[j]);
+    flight[j+1] = Math.min(remaining, duration - blend*(duration-1.6)*(0.77 + 0.35*r));
+    doneAt[i] = flight[j] + flight[j+1];
+  }
+  for (let i=0;i<trailGeo.instanceCount;i++) {
+    const id = i*12;
+    trailData[4*i] = flight[4*id];
+    trailData[4*i+1] = flight[4*id+1];
+    trailData[4*i+2] = currents[id]-2.5;
+    trailData[4*i+3] = flight[4*id+3];
+  }
+  trailGeo.attributes.aTrail.needsUpdate = true;
+  doneAt.sort();
+  surfaces.forEach(fillSkin);
+  geo.attributes.aOriginC.needsUpdate = geo.attributes.aFlight.needsUpdate = true;
+}
+
+const basePos = new V3(), screenShift = new V3();
+function frameName(t) {
+  flower.position.copy(basePos);
+  if (t <= 13.7 || t >= 23.4) return;
+  const f = smooth(13.7,15.8,t)*(1-smooth(21.15,23.4,t));
+  const d = camera.position.distanceTo(controls.target), h = 2*d*Math.tan(camera.fov*Math.PI/360);
+  const w = h*camera.aspect, wide = camera.aspect >= 1.25;
+  camera.updateMatrixWorld();
+  screenShift.set(wide ? 0.205*w : 0, wide ? 0 : -0.155*h, 0).applyQuaternion(camera.quaternion);
+  flower.position.addScaledVector(screenShift,f);
+  // dar ekranda harf şeritlerinin taşmasını da hesaba kat
+  const width = wide ? Math.min(w*0.43,h*0.94) : Math.min(w*0.56,h*0.4);
+  titleFrame.value.set(wide ? -0.235*w : -0.1*w,wide ? 0.055*h : 0.25*h,width,d).multiplyScalar(0.62);
+}
+function layout() {
+  const w = innerWidth, h = innerHeight, asp = w / h;
+  renderer.setSize(w, h, false);
+  composer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  composer.setSize(w, h);
+  camera.aspect = asp; camera.updateProjectionMatrix();
+  bgMat.uniforms.uRes.value.set(w, h);
+  // geniş ekranda çiçek sağda, fotoğraftaki gibi; dar ekranda ortada
+  const wide = asp > 1.1;
+  basePos.set(wide ? 0.55 : 0.05, wide ? -0.05 : 0.25, 0);
+  flower.position.copy(basePos);
+  const target = new V3(flower.position.x, flower.position.y - (wide ? 0.05 : 0.35), 0);
+  distance = wide ? 4.0 : 4.2 * Math.max(1, 0.9 / asp);
+  controls.target.copy(target);
+  if (autoCamera) dolly(camera, U.uTime.value);
+  planFlights();
+}
+
+// Fareyle ışık hafifçe kayar; saten parıltı yaprakta gezinir.
+const pointer = new THREE.Vector2(0, 0);
+addEventListener('pointermove', e => { pointer.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1); });
+const lightTarget = new V3();
+
+// Büyüteç sahnenin dar bir bölümünü ikinci kamerayla tam çözünürlükte çizer.
+const lensCam = camera.clone();
+const lensTarget = new THREE.WebGLRenderTarget(1,1,{type:THREE.HalfFloatType});
+const glassScene = new THREE.Scene();
+const glassCam = new THREE.OrthographicCamera(-1,1,1,-1,0,2);
+glassCam.position.z = 1;
+const glass = new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({
+  uniforms:{uLens:{value:lensTarget.texture}},
+  depthTest:false, depthWrite:false, transparent:true,
+  vertexShader:`
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0);
+    }`,
+  fragmentShader:`
+    uniform sampler2D uLens;
+    varying vec2 vUv;
+    void main() {
+      vec2 p = 2.0*vUv-1.0;
+      float r = length(p);
+      if (r > 1.0) discard;
+      float rim = 1.0-smoothstep(0.0,0.014,abs(r-0.98));
+      vec3 col = texture2D(uLens,vUv).rgb;
+      col += vec3(1.0,0.83,0.91)*(0.36*rim+0.065*smoothstep(0.88,1.0,r)*(1.0+p.y));
+      gl_FragColor = vec4(col,1.0-smoothstep(0.985,1.0,r));
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`
+}));
+glassScene.add(glass);
+const focus = new THREE.Vector2();
+let hovering = false, holding = false, press = null, waveAt = -Infinity;
+const down = new Set();
+const ray = new THREE.Raycaster(), plane = new THREE.Plane();
+const skins = flower.children.filter(m => m.material === backMat);
+function ripple(x,y) {
+  if (reduce || U.uTime.value < 3) return;
+  camera.updateMatrixWorld();
+  ray.setFromCamera({x:2*x/innerWidth-1,y:1-2*y/innerHeight},camera);
+  if (U.uTime.value >= 14 && !ray.intersectObjects(skins,false).length) return;
+  camera.getWorldDirection(hitAxis);
+  plane.setFromNormalAndCoplanarPoint(hitAxis,flower.position);
+  if (!ray.ray.intersectPlane(plane,hit)) return;
+  flower.worldToLocal(hit);
+  waveAt = performance.now();
+}
+canvas.addEventListener('pointerdown', e => {
+  down.add(e.pointerId);
+  hovering = false;
+  holding = false;
+  press = down.size === 1 && e.button === 0 ?
+    {id:e.pointerId,x:e.clientX,y:e.clientY,time:performance.now(),touch:e.pointerType==='touch'} : null;
+  focus.set(e.clientX,e.clientY);
+});
+canvas.addEventListener('pointermove', e => {
+  focus.set(e.clientX,e.clientY);
+  if (press && Math.hypot(press.x-e.clientX,press.y-e.clientY)>7) {
+    press = null;
+    holding = false;
+  }
+  hovering = e.pointerType !== 'touch' && !e.buttons && !down.size;
+});
+canvas.addEventListener('pointerleave', () => { hovering = false; });
+function release(e) {
+  down.delete(e.pointerId);
+  if (press && press.id === e.pointerId && !holding && e.type === 'pointerup' &&
+      Math.hypot(press.x-e.clientX,press.y-e.clientY)<=7) ripple(e.clientX,e.clientY);
+  press = null;
+  holding = false;
+  hovering = e.type === 'pointerup' && e.pointerType !== 'touch' && !down.size;
+  focus.set(e.clientX,e.clientY);
+}
+canvas.addEventListener('pointerup',release);
+canvas.addEventListener('pointercancel',release);
+addEventListener('blur', () => { down.clear(); press = null; hovering = holding = false; });
+
+function drawLens(now) {
+  if (U.uTime.value < 14) return;
+  if (press?.touch && now-press.time > 380) holding = true;
+  if (!hovering && !holding) return;
+  const w = innerWidth, h = innerHeight, r = Math.min(110,w*0.29,h*0.29);
+  const size = Math.ceil(2*r*renderer.getPixelRatio());
+  lensTarget.setSize(size,size);
+  const span = 2*r/4, x = focus.x-span/2, y = focus.y-span/2;
+  lensCam.copy(camera);
+  lensCam.setViewOffset(w,h,x,y,span,span);
+  crop.value.set(x/w,1-(y+span)/h,span/w,span/h);
+  pointSize.value = size/span;
+  renderer.setRenderTarget(lensTarget);
+  renderer.render(scene,lensCam);
+  renderer.setRenderTarget(null);
+  crop.value.set(0,0,1,1);
+  pointSize.value = renderer.getPixelRatio();
+
+  // Dokunulan yer örneklenir, cam parmağın üstünde veya yer yoksa altında durur.
+  const cx = holding ? THREE.MathUtils.clamp(focus.x,r,w-r) : focus.x;
+  const cy = holding ? (focus.y > 2*r+22 ? focus.y-r-22 : Math.min(h-r,focus.y+r+22)) : focus.y;
+  glass.position.set(2*cx/w-1,1-2*cy/h,0);
+  glass.scale.set(2*r/w,2*r/h,1);
+  const clear = renderer.autoClear;
+  renderer.autoClear = false;
+  renderer.render(glassScene,glassCam);
+  renderer.autoClear = clear;
+}
+
+// ---------- kod paneli ----------
+const codeEl = document.getElementById('code');
+
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+const colorize = s => {
+  if (s.startsWith('//')) return `<span class="c">${esc(s)}</span>`;
+  let k = 0;
+  return esc(s).replace(/"[^"]*"?/g, m => `<span class="${k++ === 0 ? 'k' : 's'}">${m}</span>`);
+};
+let lastTyped = -1;
+function renderCode(chars) {
+  chars = Math.min(TOTAL_CH, chars);
+  if (chars === lastTyped) return; lastTyped = chars;
+  let li = 0; while (li < LINES.length - 1 && LINE_OFF[li + 1] <= chars) li++;
+  const from = Math.max(0, li - (innerWidth < 640 ? 5 : 7) + 1);
+  let html = '';
+  for (let i = from; i <= li; i++) {
+    const txt = i < li ? LINES[i] : LINES[i].slice(0, chars - LINE_OFF[i]);
+    html += `<div class="row"><span class="ln">${i + 1}</span>${colorize(txt)}${i === li ? '<span class="cursor"></span>' : ''}</div>`;
+  }
+  codeEl.innerHTML = html;
+}
+
+// ---------- döngü ----------
+const countEl = document.getElementById('count');
+const hintEl = document.getElementById('hint');
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// #son: animasyonu atlayıp bitmiş hâli gösterir (ekran görüntüsü için)
+// #t=6: o saniyeden başlar
+const hashT = /^#t=([\d.]+)$/.exec(location.hash);
+const hashF = /^#f=([\d.]+)$/.exec(location.hash);   // #f=4: zamanı 4. saniyede dondurur
+layout();
+addEventListener('resize', layout);
+let t0 = performance.now() - (reduce || location.hash === '#son' ? 25000 : hashT ? +hashT[1] * 1000 : 0);
+let lastCount = -1;
+const fmt = new Intl.NumberFormat('tr-TR');
+canvas.addEventListener('dblclick', () => {
+  autoCamera = true;
+  waveAt = -Infinity;
+  t0 = performance.now();
+  lastTyped = -1;
+});
+
+
+function frame(now) {
+  const t = reduce ? 25 : hashF ? +hashF[1] : Math.max(0, (now - t0) / 1000);
+  U.uTime.value = t;
+  const tension = smooth(8.95,9.38,t)*(1-smooth(10.48,10.71,t));
+  const beat = U.uBeat.value = tension*(0.16+0.84*Math.pow(0.5+0.5*Math.cos((t-9.39)*Math.PI*4),3));
+  const burst = U.uBurst.value = smooth(10.56,10.78,t)*(1-smooth(10.78,11.37,t));
+  const swell = smooth(10.53,11.14,t)*(1-smooth(11.14,14.3,t));
+  bloom.strength = 0.16 + 0.21*beat + 0.72*burst + 0.14*swell
+    + 0.16*smooth(0.85,1.16,t)*(1-smooth(1.2,8.9,t));
+  U.uRoom.value = 0.35 + 0.65*smooth(4.4, 9.5, t) - 0.30*tension + 0.19*swell + 0.35*burst;
+  U.uLightCol.value.set(1.3,1.24,1.26).multiplyScalar(1+0.22*swell+0.4*burst);
+  beamPower.value = smooth(10.46,10.93,t)*(2.65-2.32*smooth(11.25,14.5,t))+1.6*burst;
+  if (autoCamera) dolly(camera, t);
+
+  lightTarget.set(pointer.x * 0.35, pointer.y * 0.25, 0).add(LIGHT_BASE).normalize();
+  U.uLight.value.lerp(lightTarget, 0.05).normalize();
+
+  let lo = 0, hi = doneAt.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (doneAt[mid] <= t) lo = mid + 1; else hi = mid; }
+  if (lo !== lastCount) { countEl.textContent = fmt.format(lo); lastCount = lo; }
+  renderCode(Math.floor(typedAt(t)));
+  countEl.parentNode.style.opacity = smooth(0.95, 1.65, t);
+  hintEl.style.opacity = t >= 14 ? 1 : 0;
+
+  // Dar ekranda başlangıç mesafesi elle yakınlaştırma sınırını aşabilir.
+  if (!autoCamera) controls.update();
+
+  const elapsed = (now-waveAt)/1000;
+  impact.value = elapsed >= 0 && elapsed < 3.4 ? elapsed : -1;
+  flare.visible = beat+burst>0.001;
+  mist.visible = t>=9;
+  trails.visible = t>0.85 && t<9.3;
+  frameName(t);
+  composer.render();
+  drawLens(now);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
